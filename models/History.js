@@ -5,16 +5,19 @@ const historySchema = new mongoose.Schema(
     user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      required: true
+      required: true // ✅ FIXED BACK
     },
+
     prompt: {
       type: String,
       required: true
     },
+
     response: {
-      type: mongoose.Schema.Types.Mixed, // ✅ allows JSON object
+      type: mongoose.Schema.Types.Mixed,
       required: true
     },
+
     mode: {
       type: String,
       enum: ["ai", "fallback"],
@@ -25,4 +28,5 @@ const historySchema = new mongoose.Schema(
 );
 
 module.exports =
-  mongoose.models.History || mongoose.model("History", historySchema);
+  mongoose.models.History ||
+  mongoose.model("History", historySchema);

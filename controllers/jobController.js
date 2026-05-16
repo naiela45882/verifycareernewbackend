@@ -1,233 +1,234 @@
-const Job = require("../models/job");
+const Job = require("../models/Job");
 const History = require("../models/History");
-const { GoogleGenerativeAI } = require("@google/generative-ai");
 
-// ======================================================
-// 1️⃣ CREATE JOB
-// ======================================================
-exports.createJob = async (req, res) => {
-  try {
-    console.log("REQ BODY 👉", req.body);
+const analyzeJobWithAI = require("../utils/geminiAnalyzer");
+const fallbackScamDetector = require("../utils/scamDetector");
+const detectDuplicateScam = require("../utils/duplicateScamDetector");
+const behaviouralProfiler = require("../utils/behaviourProfiler");
+const scamPatternEngine = require("../utils/scamPatternEngine");
+const earlyScamWarning = require("../utils/earlyScamWarning");
 
-    const { title, company, location, salary, description } = req.body;
 
-    if (!title || !company || !description) {
-      return res.status(400).json({
-        success: false,
-        message: "Title, company, and description are required."
-      });
-    }
 
-    const job = await Job.create({
+// ==================================================
+// 🧠 ANALYZE JOB (AI + FALLBACK + DUPLICATE DETECTION)
+// POST /api/jobs/analyze
+// ==================================================
+exports.analyzeJob = async (req, res) => {
+  console.log("🔥 ANALYZE JOB CONTROLLER HIT");
+  console.log("REQ BODY:", req.body);
+
+  try {  
+    const {
+      jobDescription,
       title,
       company,
-      location,
       salary,
+      email,
       description,
-      user: req.user._id,
-      email: req.user.email || ""
-    });
+    } = req.body;
 
-    res.status(201).json({
-      success: true,
-      job
-    });
-  } catch (error) {
-    console.error("CREATE JOB ERROR 👉", error);
-    res.status(500).json({
-      success: false,
-      message: error.message
-    });
-  }
-};
+    // ===============================
+    // 1️⃣ Build final description safely
+    // ===============================
+    let finalDescription = "";
 
-// ======================================================
-// 2️⃣ GET ALL JOBS
-// ======================================================
-exports.getAllJobs = async (req, res) => {
-  try {
-    const jobs = await Job.find().sort({ createdAt: -1 });
-    res.json({ success: true, jobs });
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
-  }
-};
-
-// ======================================================
-// 3️⃣ GET JOB BY ID
-// ======================================================
-exports.getJobById = async (req, res) => {
-  try {
-    const job = await Job.findById(req.params.id);
-
-    if (!job) {
-      return res.status(404).json({
-        success: false,
-        message: "Job not found"
-      });
+    if (jobDescription && jobDescription.trim()) {
+      finalDescription = jobDescription.trim();
+    } else if (description && description.trim()) {
+      finalDescription = description.trim();
+    } else {
+      finalDescription = [title, company, salary, email]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
     }
 
-    res.json({ success: true, job });
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
-  }
-};
-
-// ======================================================
-// 4️⃣ DELETE JOB
-// ======================================================
-exports.deleteJob = async (req, res) => {
-  try {
-    const job = await Job.findById(req.params.id);
-
-    if (!job) {
-      return res.status(404).json({
-        success: false,
-        message: "Job not found"
-      });
-    }
-
-    if (job.user.toString() !== req.user._id.toString()) {
-      return res.status(403).json({
-        success: false,
-        message: "Unauthorized"
-      });
-    }
-
-    await job.deleteOne();
-
-    res.json({
-      success: true,
-      message: "Job deleted successfully"
-    });
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
-  }
-};
-
-// ======================================================
-// 5️⃣ ANALYZE JOB  ✅ (STRICT JSON + SAFE PARSING)
-// ======================================================
-exports.analyzeJob = async (req, res) => {
-  try {
-    const { title, company, salary, email, description } = req.body;
-
-    if (!description) {
+    if (!finalDescription) {
       return res.status(400).json({
         success: false,
-        message: "Job description is required"
+        message: "Job description is required",
       });
     }
 
+    // ===============================
+    // 2️⃣ Missing Information Detection
+    // ===============================
+    const missingInformation = [];
+
+    if (!/(pvt|ltd|inc|company|corp)/i.test(finalDescription)) {
+      missingInformation.push("Company name not mentioned");
+    }
+
+    if (!/@/.test(finalDescription)) {
+      missingInformation.push("No official contact email provided");
+    }
+
+    if (!/(₹|\$|salary|per month|ctc)/i.test(finalDescription)) {
+      missingInformation.push("Salary details missing");
+    }
+
+    if (finalDescription.length < 40) {
+      missingInformation.push("Job description is very brief or vague");
+    }
+
+    // ===============================
+    // 3️⃣ AI + Fallback Analysis
+    // ===============================
     let analysis;
     let mode = "ai";
 
     try {
-      const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-      const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
-
-      // ===============================
-      // STEP 1️⃣ STRICT JSON PROMPT
-      // ===============================
-      const prompt = `
-Analyze the following job offer for scam risk.
-
-Title: ${title || "N/A"}
-Company: ${company || "N/A"}
-Salary: ${salary || "N/A"}
-Email: ${email || "N/A"}
-Description: ${description}
-
-Return ONLY valid JSON.
-DO NOT include markdown.
-DO NOT include backticks.
-DO NOT include explanations.
-
-JSON format:
-{
-  "scamScore": number (0-100),
-  "redFlags": string[],
-  "warnings": string[],
-  "suggestions": string[]
-}
-`;
-
-      const result = await model.generateContent(prompt);
-
-      // ===============================
-      // STEP 2️⃣ SAFE JSON PARSING
-      // ===============================
-      const rawText = result.response.text().trim();
-
-      try {
-        analysis = JSON.parse(rawText);
-      } catch (parseError) {
-        analysis = {
-          error: "Invalid AI JSON response",
-          rawText
-        };
-      }
-
-    } catch (aiError) {
-      // ===============================
-      // FALLBACK LOGIC
-      // ===============================
+      analysis = await analyzeJobWithAI(finalDescription);
+    } catch (err) {
+      console.error("AI failed, using fallback:", err.message);
+      analysis = fallbackScamDetector(finalDescription);
       mode = "fallback";
-
-      const text = description.toLowerCase();
-      let scamScore = 0;
-      let redFlags = [];
-      let warnings = [];
-      let suggestions = [];
-
-      if (text.includes("fee") || text.includes("payment")) {
-        redFlags.push("Upfront payment requested");
-        scamScore += 40;
-      }
-
-      if (text.includes("urgent")) {
-        warnings.push("Urgency language detected");
-        scamScore += 15;
-      }
-
-      suggestions.push("Never pay money for a job");
-      suggestions.push("Verify company on LinkedIn");
-
-      if (scamScore > 100) scamScore = 100;
-
-      analysis = { scamScore, redFlags, warnings, suggestions };
     }
 
     // ===============================
-    // STEP 3️⃣ STORE REAL JSON
+    // 4️⃣ Confidence Score
+    // ===============================
+    const confidence =
+      missingInformation.length === 0
+        ? "high"
+        : missingInformation.length <= 2
+        ? "medium"
+        : "low";
+
+    analysis.confidence = confidence;
+    analysis.missingInformation = missingInformation;
+
+    // ===============================
+    // 5️⃣ Duplicate Scam Detection (FIXED)
+    // ===============================
+    const previousHistory = await History.find({
+      user: req.user.id,
+    })
+      .sort({ createdAt: -1 })
+      .limit(20);
+
+    const previousPrompts = previousHistory
+      .map((h) => h.prompt)
+      .filter(
+        (p) => typeof p === "string" && p.trim() !== finalDescription
+      );
+
+    const duplicateResult = detectDuplicateScam(
+      finalDescription,
+      previousPrompts
+    );
+
+    analysis.duplicate = duplicateResult;
+    // ===============================
+// 6️⃣ Behavioural Scam Profiling
+// ===============================
+const behaviourProfile = behaviouralProfiler(finalDescription);
+
+analysis.behaviourProfile = behaviourProfile;
+
+// ===============================
+// 7️⃣ Scam Pattern Intelligence
+// ===============================
+const patternResult = scamPatternEngine({
+  text: finalDescription,
+  behaviourProfile,
+  duplicate: duplicateResult,
+});
+
+analysis.scamPattern = patternResult;
+
+// ===============================
+// 🔔 Early Scam Warning System
+// ===============================
+const earlyWarning = earlyScamWarning({
+  scamScore: analysis.scamScore,
+  behaviourProfile,
+  duplicate: duplicateResult,
+  scamPattern: patternResult,
+});
+
+analysis.earlyWarning = earlyWarning;
+
+
+
+    // ===============================
+    // 6️⃣ Save History
     // ===============================
     await History.create({
-      user: req.user._id,
-      prompt: description,
-      response: analysis,   // ✅ OBJECT, NOT STRING
-      mode
+      user: req.user.id,
+      prompt: finalDescription,
+      response: analysis,
+      mode,
     });
 
-    res.json({ success: true, mode, analysis });
-  } catch (err) {
-    console.error("Analyze job error:", err);
-    res.status(500).json({
+    // ===============================
+    // 7️⃣ Final Response
+    // ===============================
+    return res.status(200).json({
+      success: true,
+      mode,
+      analysis,
+    });
+
+  } catch (error) {
+    console.error("Analyze job error:", error);
+    return res.status(500).json({
       success: false,
-      message: "Job analysis failed"
+      message: "Failed to analyze job",
     });
   }
 };
 
-// ======================================================
-// 6️⃣ GET HISTORY
-// ======================================================
+// ==================================================
+// 📄 STUB ROUTES (kept to avoid route crashes)
+// ==================================================
+exports.createJob = async (req, res) => {
+  res.status(501).json({
+    success: false,
+    message: "Create job not implemented yet",
+  });
+};
+
+exports.getAllJobs = async (req, res) => {
+  res.status(501).json({
+    success: false,
+    message: "Get jobs not implemented yet",
+  });
+};
+
+exports.getJobById = async (req, res) => {
+  res.status(501).json({
+    success: false,
+    message: "Get job by ID not implemented yet",
+  });
+};
+
+exports.deleteJob = async (req, res) => {
+  res.status(501).json({
+    success: false,
+    message: "Delete job not implemented yet",
+  });
+};
+
+// ==================================================
+// 🕘 GET USER HISTORY
+// GET /api/jobs/history
+// ==================================================
 exports.getHistory = async (req, res) => {
   try {
-    const history = await History.find({ user: req.user._id })
-      .sort({ createdAt: -1 });
+    const history = await History.find({ user: req.user.id })
+      .sort({ createdAt: -1 })
+      .limit(20);
 
-    res.json({ success: true, history });
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    return res.json({
+      success: true,
+      history,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch history",
+    });
   }
 };
