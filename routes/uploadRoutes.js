@@ -25,12 +25,6 @@ router.post(
   uploadPdf.single("offerLetter"),
   async (req, res) => {
     try {
-      console.log("🔥 UPLOAD ROUTE HIT");
-
-      console.log("USER:", req.user);
-      console.log("FILE:", req.file);
-      console.log("BODY:", req.body);
-
       let extractedText = "";
 
       // ======================================
@@ -74,8 +68,6 @@ router.post(
         });
       }
 
-      console.log("📄 EXTRACTED TEXT:", extractedText);
-
       // ======================================
       // ✅ SAVE TO DB
       // ======================================
@@ -92,8 +84,6 @@ router.post(
         mode: "ai",
       });
 
-      console.log("✅ SAVED TO DB:", history);
-
       return res.status(200).json({
         success: true,
         message: "Offer uploaded successfully",
@@ -106,7 +96,6 @@ router.post(
       return res.status(500).json({
         success: false,
         message: "Upload failed",
-        error: error.message,
       });
     }
   }
@@ -140,6 +129,13 @@ router.post("/analyze-offer", auth, async (req, res) => {
       return res.status(404).json({
         success: false,
         message: "History not found",
+      });
+    }
+
+    if (history.user.toString() !== req.user._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: "Forbidden",
       });
     }
 
@@ -336,7 +332,6 @@ router.post("/analyze-offer", auth, async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Analysis failed",
-      error: error.message,
     });
   }
 });
@@ -365,7 +360,6 @@ router.get("/history", auth, async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to fetch history",
-      error: error.message,
     });
   }
 });

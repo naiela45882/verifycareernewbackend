@@ -1,22 +1,32 @@
 const express = require("express");
+const auth = require("../middleware/auth");
+const { chatbotLimiter } = require("../middleware/rateLimit");
 
 const router = express.Router();
 
-const analyzeOfferLetter = require("../utils/geminiAnalyzer");
-
 const chatbotAI = require("../utils/chatbotAI");
+
+const MAX_MESSAGE_LENGTH = 2000;
 
 // ======================================
 // 🤖 CHATBOT ROUTE
 // ======================================
-router.post("/ask", async (req, res) => {
+router.post("/ask", auth, chatbotLimiter, async (req, res) => {
   try {
-    const { message } = req.body;
+    const message =
+      typeof req.body.message === "string" ? req.body.message.trim() : "";
 
     if (!message) {
       return res.status(400).json({
         success: false,
         message: "Message required",
+      });
+    }
+
+    if (message.length > MAX_MESSAGE_LENGTH) {
+      return res.status(400).json({
+        success: false,
+        message: `Message must be ${MAX_MESSAGE_LENGTH} characters or fewer`,
       });
     }
 

@@ -1,6 +1,5 @@
 /**
  * Scam Pattern Intelligence Engine
- * Classifies scam type based on behaviour + content
  */
 
 module.exports = function scamPatternEngine({
@@ -11,28 +10,25 @@ module.exports = function scamPatternEngine({
   const lower = text.toLowerCase();
   const patterns = [];
 
-  // 🟠 Registration fee scam
-  if (/(registration|onboarding|refundable fee|payment)/i.test(lower)) {
+  if (/(registration|onboarding|refundable fee|upfront payment|wire transfer)/i.test(lower)) {
     patterns.push({
       type: "registration_fee_scam",
-      reason: "Requests money before joining",
+      reason: "Requests payment or fees before employment",
     });
   }
 
-  // 🟠 Fake work-from-home scam
   if (
     /(work from home|remote job|wfh)/i.test(lower) &&
-    /(no experience)/i.test(lower)
+    /(no experience|freshers welcome|entry level only)/i.test(lower)
   ) {
     patterns.push({
       type: "fake_wfh_scam",
-      reason: "WFH + no experience lure",
+      reason: "Work-from-home role with no experience requirement",
     });
   }
 
-  // 🟠 Analyst / professional role scam
   if (
-    /(analyst|data analyst|business analyst)/i.test(lower) &&
+    /(analyst|data analyst|business analyst|data entry)/i.test(lower) &&
     /(no experience)/i.test(lower)
   ) {
     patterns.push({
@@ -41,33 +37,46 @@ module.exports = function scamPatternEngine({
     });
   }
 
-  // 🟠 HR impersonation scam
-  if (/(dear candidate|hr team|human resources)/i.test(lower)) {
+  if (/(dear candidate|hr team|human resources department)/i.test(lower)) {
     patterns.push({
       type: "hr_impersonation",
-      reason: "Uses generic HR language",
+      reason: "Uses generic HR-style language",
     });
   }
 
-  // 🟠 Duplicate pattern boost
+  if (/(telegram|whatsapp only|contact on telegram)/i.test(lower)) {
+    patterns.push({
+      type: "off_platform_contact",
+      reason: "Directs communication off official channels",
+    });
+  }
+
+  if (/(crypto|bitcoin|usdt|gift card|western union)/i.test(lower)) {
+    patterns.push({
+      type: "payment_red_flag",
+      reason: "Mentions unconventional payment methods",
+    });
+  }
+
   if (duplicate?.isDuplicate) {
     patterns.push({
       type: "repeated_scam_pattern",
-      reason: "Similar scam reported earlier",
+      reason: "Similar content reported in previous scans",
     });
   }
 
-  // 🎯 Determine primary pattern
+  if (behaviourProfile?.riskLevel === "high") {
+    patterns.push({
+      type: "high_pressure_behaviour",
+      reason: "High-pressure behavioural signals detected",
+    });
+  }
+
   const primaryPattern =
     patterns.length > 0 ? patterns[0].type : "unknown_pattern";
 
-  // 🎯 Confidence
   const patternConfidence =
-    patterns.length >= 3
-      ? "high"
-      : patterns.length === 2
-      ? "medium"
-      : "low";
+    patterns.length >= 3 ? "high" : patterns.length === 2 ? "medium" : "low";
 
   return {
     primaryPattern,

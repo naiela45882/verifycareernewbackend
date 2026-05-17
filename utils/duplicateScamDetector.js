@@ -1,7 +1,5 @@
 /**
- * Duplicate Scam Detector
- * Compares current job text with previous job texts
- * NO DATABASE QUERIES HERE
+ * Duplicate scam detector — compares normalized text against prior samples
  */
 
 function normalizeText(text) {
@@ -13,11 +11,12 @@ function normalizeText(text) {
 }
 
 function similarityScore(a, b) {
-  const aWords = new Set(a.split(" "));
-  const bWords = new Set(b.split(" "));
+  const aWords = new Set(a.split(" ").filter(Boolean));
+  const bWords = new Set(b.split(" ").filter(Boolean));
+  if (!aWords.size || !bWords.size) return 0;
 
-  const intersection = [...aWords].filter(word => bWords.has(word));
-  return intersection.length / Math.max(aWords.size, 1);
+  const intersection = [...aWords].filter((word) => bWords.has(word));
+  return intersection.length / Math.max(aWords.size, bWords.size);
 }
 
 module.exports = function detectDuplicateScam(currentText, previousTexts = []) {
@@ -30,28 +29,21 @@ module.exports = function detectDuplicateScam(currentText, previousTexts = []) {
   }
 
   const normalizedCurrent = normalizeText(currentText);
-
   let similarCount = 0;
 
   for (const prev of previousTexts) {
-    if (typeof prev !== "string") continue;
+    if (typeof prev !== "string" || !prev.trim()) continue;
 
-    const normalizedPrev = normalizeText(prev);
-    const score = similarityScore(normalizedCurrent, normalizedPrev);
-
-    if (score >= 0.6) {
-      similarCount++;
-    }
+    const score = similarityScore(normalizedCurrent, normalizeText(prev));
+    if (score >= 0.6) similarCount++;
   }
 
   return {
     isDuplicate: similarCount > 0,
     similarCount,
     confidence:
-      similarCount >= 2
-        ? "high"
-        : similarCount === 1
-        ? "medium"
-        : "low",
+      similarCount >= 2 ? "high" : similarCount === 1 ? "medium" : "low",
   };
 };
+
+module.exports.normalizeText = normalizeText;

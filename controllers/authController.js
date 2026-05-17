@@ -46,7 +46,6 @@ const registerUser = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Server error during registration",
-      error: error.message,
     });
   }
 };
@@ -79,11 +78,16 @@ const loginUser = async (req, res) => {
     }
 
     // ✅ CREATE TOKEN
-    const token = jwt.sign(
-      { id: user._id },
-      process.env.JWT_SECRET || "secretkey123",
-      { expiresIn: "7d" }
-    );
+    if (!process.env.JWT_SECRET) {
+      return res.status(503).json({
+        success: false,
+        message: "Authentication is not configured",
+      });
+    }
+
+    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
+      expiresIn: "7d",
+    });
 
     // ✅ RESPONSE
     return res.status(200).json({
@@ -103,7 +107,6 @@ const loginUser = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Server error during login",
-      error: error.message,
     });
   }
 };
