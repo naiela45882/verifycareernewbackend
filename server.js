@@ -36,7 +36,10 @@ const skillJourneyRoutes = require("./routes/skillJourneyRoutes");
 const allowedOrigins = [
   "http://localhost:5173",
   "http://127.0.0.1:5173",
-  process.env.FRONTEND_URL,
+  ...(process.env.FRONTEND_URL || "")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean),
 ].filter(Boolean);
 
 const corsOptions = {
