@@ -42,9 +42,19 @@ const allowedOrigins = [
     .filter(Boolean),
 ].filter(Boolean);
 
+// Vercel preview/production URLs (set FRONTEND_URL on Render for explicit allowlist)
+const VERCEL_ORIGIN_RE = /^https:\/\/[a-z0-9-]+\.vercel\.app$/i;
+
+function isOriginAllowed(origin) {
+  if (!origin) return true;
+  if (allowedOrigins.includes(origin)) return true;
+  if (VERCEL_ORIGIN_RE.test(origin)) return true;
+  return false;
+}
+
 const corsOptions = {
   origin(origin, callback) {
-    if (!origin || allowedOrigins.includes(origin)) {
+    if (isOriginAllowed(origin)) {
       return callback(null, true);
     }
     return callback(null, false);
